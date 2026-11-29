@@ -26,8 +26,14 @@ public class SavesCard : InfoCard
             });
         actions.AddView(CreateActionButton("Import", (sender, e) => SaveManager.OnClickImportSaveZip(Refresh), primary: false));
         Content.AddView(actions);
+    }
 
-        Refresh();
+    // farms change while the game runs, so recount whenever the card comes back on screen
+    public override void OnVisibilityAggregated(bool isVisible)
+    {
+        base.OnVisibilityAggregated(isVisible);
+        if (isVisible)
+            Refresh();
     }
 
     void Refresh()

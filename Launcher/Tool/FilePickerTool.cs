@@ -54,11 +54,11 @@ internal static class FilePickerTool
     static TaskCompletionSource<Android.Net.Uri> createDocumentTcs;
 
     // Xamarin.Essentials 1.7 has no save picker, so this drives ACTION_CREATE_DOCUMENT directly.
-    public static Task<Android.Net.Uri> PickSaveLocation(string fileName, string mimeType)
+    public static Task<Android.Net.Uri> PickSaveLocation(string fileName)
     {
         var intent = new Intent(Intent.ActionCreateDocument);
         intent.AddCategory(Intent.CategoryOpenable);
-        intent.SetType(mimeType);
+        intent.SetType("application/zip");
         intent.PutExtra(Intent.ExtraTitle, fileName);
 
         // a second tap while the picker is open must not start another picker

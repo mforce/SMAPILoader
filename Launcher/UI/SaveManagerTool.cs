@@ -33,12 +33,16 @@ internal static class SaveManager
             {
                 try
                 {
-                    if (await ImportSaveZipInternal())
-                        onImported?.Invoke();
+                    await ImportSaveZipInternal();
                 }
                 catch (Exception ex)
                 {
                     ErrorDialogTool.Show(ex);
+                }
+                finally
+                {
+                    // a failed import may still have written some farms
+                    onImported?.Invoke();
                 }
             },
             onClickCancel: () => { });
@@ -46,17 +50,17 @@ internal static class SaveManager
 
     const string SaveGameInfo_FileName = "SaveGameInfo";
 
-    static async Task<bool> ImportSaveZipInternal()
+    static async Task ImportSaveZipInternal()
     {
         var pick = await FilePickerTool.PickZipFile();
         if (pick is null)
-            return false;
+            return;
 
         if (pick.FileName.StartsWith(SavesDirName, StringComparison.OrdinalIgnoreCase) is false
             || pick.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) is false)
         {
             DialogTool.Show("Save Importer Error", "Please pick a Saves*.zip file, for example Saves.zip or an exported backup.");
-            return false;
+            return;
         }
 
         //extract it
@@ -113,7 +117,6 @@ internal static class SaveManager
         }
 
         DialogTool.Show("Save Importer", sbSaveImported.ToString());
-        return true;
     }
     public static async void OnClickExportSaves(object sender, EventArgs args)
     {
@@ -125,7 +128,7 @@ internal static class SaveManager
                 return;
             }
 
-            var uri = await FilePickerTool.PickSaveLocation($"{SavesDirName}-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.zip", "application/zip");
+            var uri = await FilePickerTool.PickSaveLocation($"{SavesDirName}-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.zip");
             if (uri is null)
                 return;
 
