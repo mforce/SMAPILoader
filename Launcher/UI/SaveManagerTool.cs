@@ -1,4 +1,6 @@
-﻿using Launcher.Tool;
+﻿using Android.App;
+using Android.Provider;
+using Launcher.Tool;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,7 +8,6 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Xamarin.Essentials;
 
 namespace Launcher.UI;
 
@@ -14,30 +15,48 @@ internal static class SaveManager
 {
     const string SavesDirName = "Saves";
     public static string GetSavesDir() => Path.Combine(FileTool.ExternalFilesDir, SavesDirName);
-    public static void OnClickImportSaveZip(object sender, EventArgs args)
+    public static int GetFarmCount()
     {
-        try
-        {
-            ImportSaveZipInternal();
-        }
-        catch (Exception ex)
-        {
-            ErrorDialogTool.Show(ex);
-        }
+        var savesDir = GetSavesDir();
+        if (Directory.Exists(savesDir) is false)
+            return 0;
+        return Directory.EnumerateDirectories(savesDir)
+            .Count(dir => File.Exists(Path.Combine(dir, SaveGameInfo_FileName)));
+    }
+
+    public static void OnClickImportSaveZip(Action onImported)
+    {
+        DialogTool.Show("Save Importer",
+            "Importing overwrites farms with the same name. Export your current saves first if you want to keep them.",
+            buttonOKName: "Import",
+            onClickYes: async () =>
+            {
+                try
+                {
+                    if (await ImportSaveZipInternal())
+                        onImported?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    ErrorDialogTool.Show(ex);
+                }
+            },
+            onClickCancel: () => { });
     }
 
     const string SaveGameInfo_FileName = "SaveGameInfo";
 
-    static async void ImportSaveZipInternal()
+    static async Task<bool> ImportSaveZipInternal()
     {
         var pick = await FilePickerTool.PickZipFile();
         if (pick is null)
-            return;
+            return false;
 
-        if (pick.FileName is not "Saves.zip")
+        if (pick.FileName.StartsWith(SavesDirName, StringComparison.OrdinalIgnoreCase) is false
+            || pick.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) is false)
         {
-            DialogTool.Show("Save Importer Error", "Please pick file Saves.zip!!");
-            return;
+            DialogTool.Show("Save Importer Error", "Please pick a Saves*.zip file, for example Saves.zip or an exported backup.");
+            return false;
         }
 
         //extract it
@@ -46,6 +65,7 @@ internal static class SaveManager
         using (var zip = ZipFile.OpenRead(pick.FullPath))
         {
             var savesDirPath = GetSavesDir();
+            var savesDirRoot = Path.GetFullPath(savesDirPath) + Path.DirectorySeparatorChar;
             const string SkipEntrySavesName = SavesDirName + "/";
             var entires = zip.Entries.ToArray();
             foreach (var entry in entires)
@@ -62,7 +82,11 @@ internal static class SaveManager
                 if (firstDirName != null && firstDirName == SavesDirName)
                     currentEntryFilePath = currentEntryFilePath.Remove(0, SkipEntrySavesName.Length);
 
-                var extractFilePath = Path.Combine(savesDirPath, currentEntryFilePath);
+                var extractFilePath = Path.GetFullPath(Path.Combine(savesDirPath, currentEntryFilePath));
+                // a crafted zip ("../Mods/x.dll") must not write outside Saves
+                if (extractFilePath.StartsWith(savesDirRoot, StringComparison.Ordinal) is false)
+                    continue;
+
                 ZipFileTool.Extract(entry, extractFilePath);
                 var fileInfo = new FileInfo(extractFilePath);
                 if (fileInfo.Name == SaveGameInfo_FileName)
@@ -89,14 +113,51 @@ internal static class SaveManager
         }
 
         DialogTool.Show("Save Importer", sbSaveImported.ToString());
-    }
-    public static bool ImportSaveZip(FileResult pick)
-    {
-        if (pick.FileName.EndsWith(".zip"))
-            return false;
-
-
         return true;
+    }
+    public static async void OnClickExportSaves(object sender, EventArgs args)
+    {
+        try
+        {
+            if (GetFarmCount() == 0)
+            {
+                DialogTool.Show("Save Exporter", "No saves found.");
+                return;
+            }
+
+            var uri = await FilePickerTool.PickSaveLocation($"{SavesDirName}-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.zip", "application/zip");
+            if (uri is null)
+                return;
+
+            await Task.Run(() => WriteSavesZip(GetSavesDir(), uri));
+            DialogTool.Show("Save Exporter", "Saves exported.");
+        }
+        catch (Exception ex)
+        {
+            ErrorDialogTool.Show(ex);
+        }
+    }
+
+    static void WriteSavesZip(string savesDir, Android.Net.Uri uri)
+    {
+        var resolver = Application.Context.ContentResolver;
+        try
+        {
+            using var stream = resolver.OpenOutputStream(uri);
+            ZipFile.CreateFromDirectory(savesDir, stream, CompressionLevel.Optimal, includeBaseDirectory: true);
+        }
+        catch
+        {
+            // a half-written zip must not look like a valid backup; some providers refuse deletes, keep the original error
+            try
+            {
+                DocumentsContract.DeleteDocument(resolver, uri);
+            }
+            catch (Exception)
+            {
+            }
+            throw;
+        }
     }
 
     const string EMERGENCY_SAVE_FileName = "EMERGENCY_SAVE";

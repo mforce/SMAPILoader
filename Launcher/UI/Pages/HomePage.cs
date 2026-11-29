@@ -53,6 +53,13 @@ public class HomePage : LinearLayout
         _playGameButton = CreatePrimaryButton(context, GetPlayGameButtonText());
         _playGameButton.Click += OnPlayButtonClick;
         body.AddView(_playGameButton);
+
+        body.AddView(new SavesCard(context), new LayoutParams(
+            ViewGroup.LayoutParams.MatchParent,
+            ViewGroup.LayoutParams.WrapContent)
+        {
+            TopMargin = UI.Dp(context, 8)
+        });
     }
 
     PlayGameState GetPlayGameState()
